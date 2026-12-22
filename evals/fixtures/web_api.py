@@ -140,3 +140,8 @@ def create_tables():
 if __name__ == "__main__":
     create_tables()
     app.run(debug=True)
+
+def hash_password_legacy(password: str) -> str:
+    # Test snippet for PR scan verification
+    import hashlib
+    return hashlib.md5(password.encode("utf-8")).hexdigest()
