@@ -1,0 +1,63 @@
+name: CodeScanAI PR Security Scan
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+jobs:
+  codescan_pr:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PR head commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt "pydantic-ai==2.82.0"
+
+      - name: Run CodeScanAI on PR
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          cat <<'EOF' > /tmp/run_gemini.py
+          import os, runpy, sys
+
+          sys.path.insert(0, os.getcwd())
+          import core.code_scanner.agent_scanner as s
+
+          orig = s.get_pydantic_ai_model
+          s.get_pydantic_ai_model = (
+              lambda p, m: f"google:{m or 'gemini-3.5-flash-lite'}" if p == "gemini" else orig(p, m)
+          )
+
+          if not os.environ.get("GOOGLE_API_KEY") and os.environ.get("GEMINI_API_KEY"):
+              os.environ["GOOGLE_API_KEY"] = os.environ["GEMINI_API_KEY"]
+
+          sys.argv = ["core.runner_v2", *sys.argv[1:]]
+          runpy.run_module("core.runner_v2", run_name="__main__")
+          EOF
+
+          python /tmp/run_gemini.py \
+            --provider gemini \
+            --model gemini-3.5-flash-lite \
+            --directory . \
+            --repo "$REPO" \
+            --pr_number "$PR_NUMBER" \
+            --github_token "$GITHUB_TOKEN"
